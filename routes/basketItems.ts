@@ -37,10 +37,15 @@ export function addBasketItem () {
     if (user && basketIds[0] && basketIds[0] !== 'undefined' && Number(user.bid) != Number(basketIds[0])) { // eslint-disable-line eqeqeq
       res.status(401).send('{\'error\' : \'Invalid BasketId\'}')
     } else {
+      const quantity = Number(quantities[quantities.length - 1])
+      if (isNaN(quantity) || quantity <= 0 || !Number.isInteger(quantity)) {
+        res.status(400).json({ error: 'Quantity must be a positive integer.' })
+        return
+      }
       const basketItem = {
         ProductId: productIds[productIds.length - 1],
         BasketId: basketIds[basketIds.length - 1],
-        quantity: quantities[quantities.length - 1]
+        quantity
       }
       challengeUtils.solveIf(challenges.basketManipulateChallenge, () => { return user && basketItem.BasketId && basketItem.BasketId !== 'undefined' && user.bid != basketItem.BasketId }) // eslint-disable-line eqeqeq
 
@@ -83,6 +88,11 @@ export function quantityCheckBeforeBasketItemUpdate () {
 }
 
 async function quantityCheck (req: Request, res: Response, next: NextFunction, id: number, quantity: number) {
+  const qty = Number(quantity)
+  if (isNaN(qty) || qty <= 0 || !Number.isInteger(qty)) {
+    res.status(400).json({ error: 'Quantity must be a positive integer.' })
+    return
+  }
   const product = await QuantityModel.findOne({ where: { ProductId: id } })
   if (product == null) {
     throw new Error('No such product found!')

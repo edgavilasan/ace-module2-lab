@@ -17,6 +17,64 @@ export function b2bOrder () {
   return ({ body }: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
       const orderLinesData = body.orderLinesData || ''
+
+      // Sanitization and RCE/sandbox escape validation
+      const dataStr = typeof orderLinesData === 'string' ? orderLinesData : JSON.stringify(orderLinesData)
+
+      const stripStrings = (code: string): string => {
+        let sanitized = code.replace(/"(\\.|[^"\\])*"/g, '""')
+        sanitized = sanitized.replace(/'(\\.|[^'\\])*'/g, "''")
+        sanitized = sanitized.replace(/`(\\.|[^`\\])*`/g, '``')
+        return sanitized
+      }
+
+      const hasForbiddenCharactersOrKeywords = (str: string): boolean => {
+        if (str.includes('\\')) return true
+        if (str.includes('`')) return true
+        if (str.includes('+')) return true
+        if (/\.[a-zA-Z_]/.test(str)) return true
+
+        const criticalKeywords = [
+          /constructor/i, /prototype/i, /__proto__/i, /process/i, /require/i,
+          /child_process/i, /exec/i, /spawn/i, /fork/i, /global/i,
+          /Function/i, /eval/i, /window/i, /document/i, /import/i,
+          /Object/i, /Array/i, /String/i, /Buffer/i, /Reflect/i,
+          /Proxy/i, /Symbol/i, /toString/i, /valueOf/i, /apply/i,
+          /call/i, /concat/i, /join/i, /replace/i, /slice/i,
+          /substr/i, /split/i, /match/i, /search/i, /reduce/i,
+          /map/i, /assign/i, /create/i, /defineProperty/i, /defineProperties/i,
+          /getPrototypeOf/i, /setPrototypeOf/i, /getOwnProperty/i, /entries/i,
+          /keys/i, /values/i, /from/i, /of/i, /module/i,
+          /exports/i, /console/i, /Promise/i, /Error/i, /setTimeout/i,
+          /setInterval/i, /setImmediate/i
+        ]
+
+        for (const pattern of criticalKeywords) {
+          if (pattern.test(str)) {
+            return true
+          }
+        }
+
+        const stripped = stripStrings(str)
+        const contextKeywords = [
+          /constructor/i, /prototype/i, /__proto__/i, /this/i, /arguments/i
+        ]
+
+        for (const pattern of contextKeywords) {
+          if (pattern.test(stripped)) {
+            return true
+          }
+        }
+
+        return false
+      }
+
+      if (hasForbiddenCharactersOrKeywords(dataStr)) {
+        res.status(400)
+        next(new Error('Unsafe input detected'))
+        return
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
